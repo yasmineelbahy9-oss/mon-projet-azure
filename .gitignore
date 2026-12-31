@@ -1,0 +1,5 @@
+node_modules/
+.azurite/
+__azurite*
+__blobstorage__/
+__queuestorage__/

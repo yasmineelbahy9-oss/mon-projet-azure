@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini-plateforme de stockage</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 860px; margin: 40px auto; padding: 0 16px; color: #1f2933; }
+    section { border: 1px solid #d5dbe1; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    button { padding: 8px 12px; border: 0; border-radius: 6px; background: #0b62a8; color: #fff; cursor: pointer; }
+    button.danger { background: #b3261e; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e4e8ec; }
+    td button { margin-right: 6px; }
+    #message { min-height: 24px; overflow-wrap: anywhere; }
+    #message.erreur { color: #b3261e; }
+  </style>
+</head>
+<body>
+  <h1>Mini-plateforme de stockage</h1>
+
+  <section>
+    <label>Conteneur :
+      <select id="container">
+        <option>uploads</option>
+        <option>images</option>
+        <option>documents</option>
+      </select>
+    </label>
+    <button id="btnCreate">Créer le conteneur</button>
+  </section>
+
+  <section>
+    <input type="file" id="file" aria-label="Fichier à envoyer">
+    <button id="btnUpload">Upload</button>
+    <button id="btnList">Lister</button>
+  </section>
+
+  <p id="message" role="status"></p>
+
+  <table>
+    <thead><tr><th>Nom</th><th>Taille</th><th>Actions</th></tr></thead>
+    <tbody id="files"></tbody>
+  </table>
+
+  <script>
+    const API = '/api';
+    const $ = (id) => document.getElementById(id);
+
+    function show(text, isError = false) {
+      $('message').textContent = text;
+      $('message').className = isError ? 'erreur' : '';
+    }
+
+    function buildUrl(endpoint, params = {}) {
+      const query = new URLSearchParams({ container: $('container').value, ...params });
+      return `${API}/${endpoint}?${query}`;
+    }
+
+    async function call(endpoint, params, options) {
+      const res = await fetch(buildUrl(endpoint, params), options);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.erreur || `Erreur ${res.status}`);
+      return data;
+    }
+
+    // Exécute une action et affiche l'erreur éventuelle
+    const run = (action) => async () => {
+      try { await action(); } catch (err) { show(err.message, true); }
+    };
+
+    function addButton(cell, label, action, className = '') {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.className = className;
+      button.onclick = run(action);
+      cell.append(button);
+    }
+
+    async function list() {
+      const { fichiers, total } = await call('list');
+      $('files').replaceChildren();
+      for (const f of fichiers) {
+        const row = $('files').insertRow();
+        row.insertCell().textContent = f.nom;
+        row.insertCell().textContent = `${(f.taille / 1024).toFixed(1)} Ko`;
+        const actions = row.insertCell();
+        addButton(actions, 'Télécharger', async () => {
+          window.location.href = buildUrl('download', { filename: f.nom });
+        });
+        addButton(actions, 'Lien SAS', async () => {
+          const { url } = await call('sas', { filename: f.nom });
+          show(`Lien valable 1 h : ${url}`);
+        });
+        addButton(actions, 'Supprimer', async () => {
+          if (!confirm(`Supprimer ${f.nom} ?`)) return;
+          const { message } = await call('delete', { filename: f.nom }, { method: 'DELETE' });
+          await list();
+          show(message);
+        }, 'danger');
+      }
+      show(`${total} fichier(s)`);
+    }
+
+    async function upload() {
+      const file = $('file').files[0];
+      if (!file) throw new Error('Choisissez un fichier');
+      const form = new FormData();
+      form.append('file', file);
+      const { message } = await call('upload', { filename: file.name }, { method: 'POST', body: form });
+      await list();
+      show(message);
+    }
+
+    async function createContainer() {
+      const { message } = await call('container', {}, { method: 'POST' });
+      show(message);
+    }
+
+    $('btnUpload').onclick = run(upload);
+    $('btnList').onclick = run(list);
+    $('btnCreate').onclick = run(createContainer);
+    $('container').onchange = run(list);
+    run(list)();
+  </script>
+</body>
+</html>
